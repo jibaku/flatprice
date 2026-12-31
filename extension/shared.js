@@ -4,6 +4,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 const DEFAULTS = {
   locales: ["fr/fr", "ch/fr", "de/de"], // "country/language", as in ikea.com URLs
   convert: true,
+  family: false,
 };
 
 const loadSettings = () => api.storage.local.get(DEFAULTS);

@@ -12,14 +12,16 @@ const AVAILABLE = `
 const list = document.getElementById("locales");
 const add = document.getElementById("add");
 const convertBox = document.getElementById("convert");
+const familyBox = document.getElementById("family");
 const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
 
 function describe(locale) {
   return `${flag(locale)} ${countryName(locale, "en")} – ${languageNames.of(locale.slice(3))}`;
 }
 
-function render({ locales, convert }) {
+function render({ locales, convert, family }) {
   convertBox.checked = convert;
+  familyBox.checked = family;
   list.replaceChildren(
     ...locales.map((locale) => {
       const row = document.createElement("li");
@@ -53,5 +55,6 @@ add.addEventListener("change", async () => {
   save({ locales: [...locales, add.value] });
 });
 convertBox.addEventListener("change", () => save({ convert: convertBox.checked }));
+familyBox.addEventListener("change", () => save({ family: familyBox.checked }));
 
 loadSettings().then(render);

@@ -1,6 +1,5 @@
 const PRICE_TTL = 30 * 60 * 1000;
 const RATES_TTL = 24 * 60 * 60 * 1000;
-const RATES_URL = "https://api.frankfurter.dev/v2/rates?base=EUR";
 
 // First match wins; the later ones are fallbacks in case IKEA renames things.
 const ANCHORS = [
@@ -32,7 +31,7 @@ function parseProductUrl(url) {
 }
 
 /** Reads the current price from the page's schema.org data; null if there is none. */
-function readPrice(doc, id) {
+function readPrice(doc, id, family) {
   for (const script of doc.querySelectorAll('script[type="application/ld+json"]')) {
     let data;
     try {
@@ -45,22 +44,31 @@ function readPrice(doc, id) {
 
     const offer = [data.offers].flat()[0];
     // On offer, priceSpecification also lists the old (strikethrough) or member price.
-    const spec = [offer?.priceSpecification ?? []]
-      .flat()
-      .find((s) => !s.priceType && !s.validForMemberTier);
+    const specs = [offer?.priceSpecification ?? []].flat();
+    const today = new Date().toISOString().slice(0, 10);
+    const familySpec = family && specs.find((spec) =>
+      spec.validForMemberTier?.name?.toLowerCase() === "ikea family" &&
+      (!spec.validFrom || spec.validFrom.slice(0, 10) <= today) &&
+      (!spec.validThrough || spec.validThrough.slice(0, 10) >= today) &&
+      Number.isFinite(Number.parseFloat(spec.price)) && spec.priceCurrency
+    );
+    const spec = familySpec || specs.find((item) => !item.priceType && !item.validForMemberTier);
     const { price, priceCurrency } = spec ?? offer ?? {};
     const amount = Number.parseFloat(price);
-    if (Number.isFinite(amount) && priceCurrency) return { amount, currency: priceCurrency };
+    if (Number.isFinite(amount) && priceCurrency) return { amount, currency: priceCurrency, family: !!familySpec };
   }
   return null;
 }
 
 /** -> { status: "ok", amount, currency, url } | { status: "unavailable", url } ; throws on failure */
-async function fetchPrice(locale, id) {
-  const key = `flatprice:${locale}:${id}`;
+async function fetchPrice(locale, id, family) {
+  const key = `flatprice:${locale}:${id}:${family ? "family" : "regular"}`;
   try {
     const cached = JSON.parse(sessionStorage.getItem(key));
-    if (cached && Date.now() - cached.time < PRICE_TTL) return cached.result;
+    if (cached && Date.now() - cached.time < PRICE_TTL &&
+        (!family || new Date(cached.time).toISOString().slice(0, 10) === new Date().toISOString().slice(0, 10))) {
+      return cached.result;
+    }
   } catch {
     // Unreadable cache: fetch again.
   }
@@ -76,7 +84,7 @@ async function fetchPrice(locale, id) {
   let result = { status: "unavailable", url: null };
   if (response.ok && parseProductUrl(response.url)?.id === id) {
     const doc = new DOMParser().parseFromString(await response.text(), "text/html");
-    const price = readPrice(doc, id);
+    const price = readPrice(doc, id, family);
     if (!price) throw new Error("No price found in page");
     result = { status: "ok", url: response.url, ...price };
   }
@@ -93,10 +101,10 @@ async function loadRates() {
   const { rates: cached } = await api.storage.local.get("rates");
   if (cached && Date.now() - cached.time < RATES_TTL) return cached.values;
   try {
-    const response = await fetch(RATES_URL, { credentials: "omit", referrerPolicy: "no-referrer" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const response = await api.runtime.sendMessage({ type: "rates" });
+    if (response.error) throw new Error(response.error);
     const values = { EUR: 1 };
-    for (const { quote, rate } of await response.json()) values[quote] = rate;
+    for (const { quote, rate } of response.rates) values[quote] = rate;
     await api.storage.local.set({ rates: { time: Date.now(), values } });
     return values;
   } catch (error) {
@@ -142,6 +150,7 @@ function renderRow(locale, result, here, settings, rates) {
   }
 
   prices.append(element("span", "price", money(result.amount, result.currency)));
+  if (result.family) prices.append(element("span", "muted", " IKEA Family"));
   if (!here) return row;
 
   const foreign = result.currency !== here.currency;
@@ -194,7 +203,7 @@ async function update() {
   if (!active) return place();
 
   const results = new Map(others.map((l) => [l, { status: "loading", url: null }]));
-  let here = readPrice(document, page.id);
+  let here = readPrice(document, page.id, settings.family);
   let rates = null;
   const render = () => {
     if (thisRun !== run) return;
@@ -205,7 +214,7 @@ async function update() {
 
   const jobs = others.map(async (locale) => {
     try {
-      results.set(locale, await fetchPrice(locale, page.id));
+      results.set(locale, await fetchPrice(locale, page.id, settings.family));
     } catch (error) {
       console.warn(`[Flatprice] ${locale}:`, error);
       results.set(locale, { status: "error", url: `https://www.ikea.com/${locale}/p/-${page.id}/` });
@@ -215,7 +224,7 @@ async function update() {
   if (!here) {
     // The page's data is missing or about another variant.
     jobs.push(
-      fetchPrice(page.locale, page.id)
+      fetchPrice(page.locale, page.id, settings.family)
         .then((result) => {
           if (result.status === "ok") here = result;
           render();
@@ -234,7 +243,7 @@ async function update() {
 
 update();
 api.storage.onChanged.addListener((changes) => {
-  if (changes.locales || changes.convert) update();
+  if (changes.locales || changes.convert || changes.family) update();
 });
 // Covers both a re-render that drops the box and in-page navigation to a variant.
 setInterval(() => (location.href === currentUrl ? place() : update()), 1000);
