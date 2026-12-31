@@ -80,10 +80,10 @@ function readPrice(doc, id, family, locale) {
 }
 
 /** -> { status: "ok", amount, currency, url } | { status: "unavailable", url } ; throws on failure */
-async function fetchPrice(locale, id, family) {
+async function fetchPrice(locale, id, family, refresh = false) {
   const key = `flatprice:${locale}:${id}:${family ? "family" : "regular"}`;
   try {
-    const cached = JSON.parse(sessionStorage.getItem(key));
+    const cached = refresh ? null : JSON.parse(sessionStorage.getItem(key));
     if (cached && Date.now() - cached.time < PRICE_TTL &&
         (!family || marketDate(locale, cached.time) === marketDate(locale))) {
       return cached.result;
@@ -130,7 +130,11 @@ async function loadRates() {
     if (response.error) throw new Error(response.error);
     const values = { EUR: 1 };
     for (const { quote, rate } of response.rates) values[quote] = rate;
-    await api.storage.local.set({ rates: { time: Date.now(), values } });
+    try {
+      await api.storage.local.set({ rates: { time: Date.now(), values } });
+    } catch (error) {
+      console.warn("[Flatprice] exchange rates cache unavailable:", error);
+    }
     return values;
   } catch (error) {
     console.warn("[Flatprice] exchange rates unavailable:", error);
@@ -150,9 +154,9 @@ function element(tag, className, text) {
   return node;
 }
 
-function renderRow(locale, result, here, settings, rates) {
+function renderRow(locale, result, here, settings, rates, pageLocale) {
   const row = element("li");
-  const [country, language] = parseProductUrl(location.href).locale.split("/");
+  const [country, language] = pageLocale.split("/");
   const displayLocale = `${language}-${country.toUpperCase()}`;
   const money = (amount, currency, options) =>
     new Intl.NumberFormat(displayLocale, {
@@ -220,14 +224,14 @@ function place() {
   anchor?.after(host);
 }
 
-async function update() {
+async function update(refresh = false) {
   const thisRun = ++run;
   lastUpdate = Date.now();
   if (currentUrl !== location.href) pageLoaded = lastUpdate;
   currentUrl = location.href;
   const page = parseProductUrl(currentUrl);
   const settings = await loadSettings();
-  if (thisRun !== run) return;
+  if (thisRun !== run || location.href !== currentUrl) return;
   marketDates = settings.family ? Object.fromEntries(settings.locales.map((locale) => [locale, marketDate(locale)])) : null;
   datesChecked = Date.now();
 
@@ -240,8 +244,8 @@ async function update() {
   let rates = null;
   let ratesLoading = false;
   const render = () => {
-    if (thisRun !== run) return;
-    list.replaceChildren(...others.map((l) => renderRow(l, results.get(l), here, settings, rates)));
+    if (thisRun !== run || location.href !== currentUrl) return;
+    list.replaceChildren(...others.map((l) => renderRow(l, results.get(l), here, settings, rates, page.locale)));
     place();
     if (!ratesLoading && settings.convert && here &&
         [...results.values()].some((result) => result.currency && result.currency !== here.currency)) {
@@ -253,7 +257,7 @@ async function update() {
 
   const jobs = others.map(async (locale) => {
     try {
-      results.set(locale, await fetchPrice(locale, page.id, settings.family));
+      results.set(locale, await fetchPrice(locale, page.id, settings.family, refresh));
     } catch (error) {
       console.warn(`[Flatprice] ${locale}:`, error);
       results.set(locale, { status: "error", url: `https://www.ikea.com/${locale}/p/-${page.id}/` });
@@ -261,7 +265,7 @@ async function update() {
     render();
   });
   jobs.push(
-    fetchPrice(page.locale, page.id, settings.family)
+    fetchPrice(page.locale, page.id, settings.family, refresh)
       .then((result) => {
         if (result.status === "ok") here = result;
         render();
@@ -278,7 +282,8 @@ api.storage.onChanged.addListener((changes) => {
 // Covers both a re-render that drops the box and in-page navigation to a variant.
 setInterval(() => {
   const now = Date.now();
-  if (location.href !== currentUrl || now - lastUpdate >= PRICE_TTL) return update();
+  if (location.href !== currentUrl) return update();
+  if (now - lastUpdate >= PRICE_TTL) return update(true);
   if (marketDates && now - datesChecked >= 60000) {
     datesChecked = now;
     if (Object.entries(marketDates).some(([locale, date]) => marketDate(locale, now) !== date)) return update();
