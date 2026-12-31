@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Flatprice",
+  "version": "0.1.0",
+  "description": "Shows the price of an ikea.com product in the other countries you choose. Not affiliated with IKEA.",
+  "icons": {
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png",
+    "512": "icons/icon-512.png"
+  },
+  "permissions": ["storage"],
+  "action": { "default_title": "Flatprice settings", "default_popup": "options.html" },
+  "options_ui": { "page": "options.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.ikea.com/*/*/p/*"],
+      "js": ["shared.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

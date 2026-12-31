@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flatprice settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Countries to compare</h1>
+      <p>On a product page of any of these sites, you see the price on the others.</p>
+      <ul id="locales"></ul>
+      <label class="add">
+        <span>Add a country</span>
+        <select id="add"></select>
+      </label>
+      <label class="convert">
+        <input type="checkbox" id="convert" />
+        <span>
+          Convert to the currency of the page
+          <small>Uses daily rates from frankfurter.dev</small>
+        </span>
+      </label>
+    </main>
+    <script src="shared.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>
