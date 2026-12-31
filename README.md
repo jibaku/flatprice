@@ -5,8 +5,12 @@ product in the other countries you selected (default: `fr/fr`, `ch/fr`, `de/de`)
 Currency conversion uses daily rates and can be turned off in the settings.
 Settings can also include IKEA Family prices where available; otherwise the
 regular price is used.
+For markets spanning time zones, offer dates use your device's time zone if it
+belongs to that market, or a major city's time zone otherwise. Older browsers
+that do not provide market time zones may use the device's time zone.
 
 Plain Manifest V3 code in `extension/`, with no build step or dependencies.
+Run the automated checks with `node --test` (Node.js 24 or newer).
 
 ![Flatprice comparing IKEA product prices in Switzerland and Germany](screenshot.png)
 
